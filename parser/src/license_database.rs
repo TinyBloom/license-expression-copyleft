@@ -1,10 +1,11 @@
 use std::collections::HashMap;
-use crate::models::NewCopyleftStrength;
+use crate::models::{NewCopyleftStrength, NewLicense, LicenseDatabaseProvider};
 use crate::license::License;
+use crate::database_providers::{DatabaseError, JsonFileProvider};
 use serde_json;
 use std::fmt;
 
-/// Custom error type for license database operations
+/// Legacy error type for backward compatibility
 #[derive(Debug)]
 pub enum LicenseDatabaseError {
     FileReadError(String),
@@ -22,17 +23,28 @@ impl fmt::Display for LicenseDatabaseError {
 
 impl std::error::Error for LicenseDatabaseError {}
 
-/// New license structure using NewCopyleftStrength
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct NewLicense {
-    pub id: String,
-    pub name: String,
-    pub copyleft_strength: NewCopyleftStrength,
+impl From<DatabaseError> for LicenseDatabaseError {
+    fn from(err: DatabaseError) -> Self {
+        match err {
+            DatabaseError::FileReadError(msg) => LicenseDatabaseError::FileReadError(msg),
+            DatabaseError::JsonParseError(msg) => LicenseDatabaseError::JsonParseError(msg),
+            _ => LicenseDatabaseError::FileReadError(err.to_string()),
+        }
+    }
 }
 
 /// Loads all licenses from index.json file and returns them as a HashMap
 /// This function reads the JSON file and maps the data to NewLicense format using NewCopyleftStrength
+/// 
+/// This is a legacy function for backward compatibility. 
+/// For new code, use the generic database providers instead.
 pub fn load_licenses_from_json() -> Result<HashMap<String, NewLicense>, LicenseDatabaseError> {
+    let provider = JsonFileProvider::<NewCopyleftStrength>::new("index.json".to_string());
+    provider.load_licenses().map_err(|e| e.into())
+}
+
+/// Legacy function that uses the old mapping logic for backward compatibility
+pub fn load_licenses_from_json_legacy() -> Result<HashMap<String, NewLicense>, LicenseDatabaseError> {
     use std::fs;
     
     // Read the JSON file from project root directory
@@ -57,7 +69,7 @@ pub fn load_licenses_from_json() -> Result<HashMap<String, NewLicense>, LicenseD
             "Source-available" => NewCopyleftStrength::SourceAvailable,
             "Unstated License" => NewCopyleftStrength::UnstatedLicense,
             "Patent License" => NewCopyleftStrength::PatentLicense,
-            "CLA" => NewCopyleftStrength::ProprietaryFree,
+            "CLA" => NewCopyleftStrength::CLA,
             _ => NewCopyleftStrength::UnstatedLicense,
         };
         
